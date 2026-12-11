@@ -8,7 +8,9 @@ v0.1.0 – v0.2.1 等更早版本早于本文件建立，请查看
 [GitHub Releases](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases)
 页面。
 
-## [未发布]
+## [v0.4.2] - 2026-12-11
+
+此版本由 frlp7000 Fork 发布，基于上游 v0.4.1。
 
 - 开启跨优先级调度时保留低优先级账号（#19），修改或导入该设置后重新同步账号列表；
   额度刷新和响应观察后继续保留已确认的各层账号。

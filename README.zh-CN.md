@@ -8,7 +8,8 @@
 
 ## 当前版本
 
-v0.4.1 修复子路径部署与前置检查的版本解析问题。
+v0.4.2 是 frlp7000 基于上游 v0.4.1 发布的修复版，修复托管停用恢复、
+跨优先级路由、重置时间解析和旧配置保存问题。
 完整更新历史见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 ## 调度逻辑
@@ -191,11 +192,18 @@ CPA 无法确认当前 Codex 账号列表和优先级时，普通刷新和新周
 
 ## 安装
 
-推荐使用 CPA 插件商店。找到 **Codex Quota Scheduler**，阅读第三方插件风险提示，
-然后安装最新稳定版本。
+安装本 Fork 时，在 CPA 插件商店添加以下自定义源，再从该源选择
+**Codex Quota Scheduler (frlp fixes)**：
+
+```text
+https://raw.githubusercontent.com/frlp7000/cpa-plugin-codex-quota-scheduler/fix/quota-recovery-and-routing/registry.json
+```
+
+官方源仍指向上游仓库。本 Fork 沿用 `codex-quota-scheduler` 插件 ID，安装时替换原版插件。
+本次发布提供 Linux/amd64 和 Windows/amd64 的预编译安装包。
 
 如需手动安装，请从
-[最新 GitHub Release](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases/latest)
+[最新 GitHub Release](https://github.com/frlp7000/cpa-plugin-codex-quota-scheduler/releases/latest)
 下载对应平台的压缩包：
 
 ```text
@@ -394,8 +402,8 @@ make build
 构建发布压缩包和校验文件：
 
 ```bash
-make package VERSION=0.4.1
-make checksums VERSION=0.4.1
+make package VERSION=0.4.2
+make checksums VERSION=0.4.2
 ```
 
 Windows 用户可以用以下命令构建 `dist/codex-quota-scheduler.dll`：
@@ -413,8 +421,8 @@ Windows 用户可以用以下命令构建 `dist/codex-quota-scheduler.dll`：
 `config.go`、`Makefile` 和两份 README 中的版本字符串。
 
 ```bash
-git tag -a v0.4.1 -m "v0.4.1"
-git push origin v0.4.1
+git tag -a v0.4.2 -m "v0.4.2"
+git push origin v0.4.2
 ```
 
 发布包使用以下命名方式：

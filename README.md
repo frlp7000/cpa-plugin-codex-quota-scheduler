@@ -9,7 +9,8 @@ order alone.
 
 ## What's New
 
-v0.4.1 fixes subpath deployments and the preflight version parsing.
+v0.4.2 is the frlp7000 fork release based on upstream v0.4.1. It fixes managed
+quota recovery, cross-priority routing, reset timestamp parsing, and legacy settings.
 Full release history: [CHANGELOG.md](CHANGELOG.md).
 
 ## How Scheduling Works
@@ -231,11 +232,19 @@ Keep this setting disabled unless you understand and accept that risk.
 
 ## Installation
 
-The recommended method is CPA's Plugin Store. Find **Codex Quota Scheduler**,
-review the third-party plugin warning, and install the latest stable release.
+For this fork, add the following custom source in CPA's Plugin Store and select
+**Codex Quota Scheduler (frlp fixes)** from that source:
+
+```text
+https://raw.githubusercontent.com/frlp7000/cpa-plugin-codex-quota-scheduler/fix/quota-recovery-and-routing/registry.json
+```
+
+The official source still points to the upstream repository. This fork retains
+the `codex-quota-scheduler` plugin ID and replaces the upstream plugin when installed.
+Prebuilt packages in this release target Linux/amd64 and Windows/amd64.
 
 For manual installation, download the archive for your platform from the
-[latest GitHub release](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases/latest):
+[latest GitHub release](https://github.com/frlp7000/cpa-plugin-codex-quota-scheduler/releases/latest):
 
 ```text
 codex-quota-scheduler_<version>_<goos>_<goarch>.zip
@@ -450,8 +459,8 @@ make build
 Build release archives and checksums:
 
 ```bash
-make package VERSION=0.4.1
-make checksums VERSION=0.4.1
+make package VERSION=0.4.2
+make checksums VERSION=0.4.2
 ```
 
 Windows users can build `dist/codex-quota-scheduler.dll` with:
@@ -470,8 +479,8 @@ Before tagging, record the release in `CHANGELOG.md` and bump the version
 strings in `config.go`, `Makefile`, and both READMEs.
 
 ```bash
-git tag -a v0.4.1 -m "v0.4.1"
-git push origin v0.4.1
+git tag -a v0.4.2 -m "v0.4.2"
+git push origin v0.4.2
 ```
 
 Release archives use this naming scheme:

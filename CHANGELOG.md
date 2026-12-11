@@ -8,7 +8,9 @@ Earlier releases (v0.1.0 – v0.2.1) predate this file; see the
 [GitHub releases](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases)
 page for them.
 
-## [Unreleased]
+## [v0.4.2] - 2026-12-11
+
+This is the frlp7000 fork release, based on upstream v0.4.1.
 
 - Preserve lower CPA priority tiers when cross-priority scheduling is enabled
   (#19), resynchronize the roster when the setting changes or is imported, and

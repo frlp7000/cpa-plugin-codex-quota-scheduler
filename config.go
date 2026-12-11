@@ -22,7 +22,7 @@ const (
 	FallbackFillFirst FallbackMode = "fill-first"
 )
 
-var pluginVersion = "0.4.1"
+var pluginVersion = "0.4.2"
 
 type MonthlyMode string
 

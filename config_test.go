@@ -51,9 +51,9 @@ func TestProbeOnProvisionalRosterIsExplicitRiskOption(t *testing.T) {
 	}
 }
 
-func TestPluginRegistrationUsesV041SourceVersion(t *testing.T) {
-	if got := PluginRegistration().Metadata.Version; got != "0.4.1" {
-		t.Fatalf("plugin registration version = %q, want 0.4.1", got)
+func TestPluginRegistrationUsesSourceVersion(t *testing.T) {
+	if got := PluginRegistration().Metadata.Version; got != "0.4.2" {
+		t.Fatalf("plugin registration version = %q, want 0.4.2", got)
 	}
 }
 
@@ -62,12 +62,12 @@ func TestReleaseVersionMetadataConsistent(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"config.go", []string{`var pluginVersion = "0.4.1"`}},
-		{"Makefile", []string{"VERSION ?= 0.4.1"}},
-		{"CHANGELOG.md", []string{"## [v0.4.1] - 2026-10-24"}},
-		{"CHANGELOG.zh-CN.md", []string{"## [v0.4.1] - 2026-10-24"}},
-		{"README.md", []string{"make package VERSION=0.4.1", "make checksums VERSION=0.4.1", "git tag -a v0.4.1 -m \"v0.4.1\"", "git push origin v0.4.1", "[CHANGELOG.md](CHANGELOG.md)"}},
-		{"README.zh-CN.md", []string{"make package VERSION=0.4.1", "make checksums VERSION=0.4.1", "git tag -a v0.4.1 -m \"v0.4.1\"", "git push origin v0.4.1", "[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)"}},
+		{"config.go", []string{`var pluginVersion = "0.4.2"`}},
+		{"Makefile", []string{"VERSION ?= 0.4.2"}},
+		{"CHANGELOG.md", []string{"## [v0.4.2] - 2026-12-11"}},
+		{"CHANGELOG.zh-CN.md", []string{"## [v0.4.2] - 2026-12-11"}},
+		{"README.md", []string{"make package VERSION=0.4.2", "make checksums VERSION=0.4.2", "git tag -a v0.4.2 -m \"v0.4.2\"", "git push origin v0.4.2", "[CHANGELOG.md](CHANGELOG.md)"}},
+		{"README.zh-CN.md", []string{"make package VERSION=0.4.2", "make checksums VERSION=0.4.2", "git tag -a v0.4.2 -m \"v0.4.2\"", "git push origin v0.4.2", "[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)"}},
 	} {
 		contents, err := os.ReadFile(check.path)
 		if err != nil {
