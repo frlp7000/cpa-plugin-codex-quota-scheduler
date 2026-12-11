@@ -22,6 +22,51 @@ type rosterTestHost struct {
 	gate    chan struct{}
 }
 
+func TestRosterAcrossPriorityPolicyChangesWithoutRestart(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	high, low := 10, 0
+	entries := []RosterEntry{
+		{ID: "primary", AuthIndex: "idx-primary", Provider: "codex", Priority: &high},
+		{ID: "backup-a", AuthIndex: "idx-backup-a", Provider: "codex", Priority: &low},
+		{ID: "backup-b", AuthIndex: "idx-backup-b", Provider: "codex", Priority: &low},
+		{ID: "other", AuthIndex: "idx-other", Provider: "claude", Priority: &high},
+		{ID: "unconfirmed", Provider: "codex"},
+	}
+	acrossPriorities := true
+	var published ActiveRoster
+	controller := NewRosterController(RosterControllerOptions{
+		Host:             &rosterTestHost{entries: entries},
+		Now:              func() time.Time { return now },
+		AcrossPriorities: func() bool { return acrossPriorities },
+		Publish: func(_ context.Context, roster ActiveRoster) (ActiveRoster, error) {
+			published = roster
+			return roster, nil
+		},
+	})
+	for _, enabled := range []bool{true, false, true} {
+		acrossPriorities = enabled
+		roster, err := controller.WakeForManagement(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if enabled {
+			want = 3
+		}
+		if len(roster.Entries) != want || len(published.Entries) != want {
+			t.Fatalf("across priorities %v: current=%d published=%d, want %d", enabled, len(roster.Entries), len(published.Entries), want)
+		}
+		if roster.HighestPriority != high {
+			t.Fatalf("highest priority changed to %d", roster.HighestPriority)
+		}
+		for _, entry := range published.Entries {
+			if entry.Provider != "codex" || entry.Priority == nil {
+				t.Fatalf("unconfirmed or non-Codex entry admitted: %#v", entry)
+			}
+		}
+	}
+}
+
 func (h *rosterTestHost) ListHostAuths(ctx context.Context) ([]RosterEntry, error) {
 	h.mu.Lock()
 	h.calls++

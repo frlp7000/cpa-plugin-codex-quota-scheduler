@@ -163,6 +163,17 @@ func (r *QuotaRefresher) RecoverManagedQuotaAccounts(ctx context.Context) error 
 	if err != nil {
 		return err
 	}
+	if len(persisted.ManagedLifecycle) == 0 {
+		return nil
+	}
+	auths, err := r.host.ListAuths()
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]struct{}, len(auths))
+	for _, auth := range auths {
+		existing[auth.AuthIndex] = struct{}{}
+	}
 	indices := make([]string, 0, len(persisted.ManagedLifecycle))
 	for index, record := range persisted.ManagedLifecycle {
 		if record.DisableApplied && (record.NextQuotaCheckAt.IsZero() || !record.NextQuotaCheckAt.After(r.now())) {
@@ -170,15 +181,35 @@ func (r *QuotaRefresher) RecoverManagedQuotaAccounts(ctx context.Context) error 
 		}
 	}
 	sort.Strings(indices)
+	var recoveryErr error
 	for _, index := range indices {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if _, found := existing[index]; !found {
+			if _, err := r.runtimeStore.Update(func(state *PersistentState) error {
+				delete(state.ManagedLifecycle, index)
+				return nil
+			}); err != nil {
+				return err
+			}
+			r.state.RecordLog("info", "managed.account_removed", "账号已从 CPA 移除，已清理托管停用记录", map[string]any{"auth_index": index}, r.now())
+			continue
+		}
 		if err := r.recoverManagedQuotaAccount(ctx, index); err != nil {
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.state.RecordLog("warn", "managed.recovery_failed", "账号恢复检查失败，稍后重试；继续检查其他账号", map[string]any{"auth_index": index, "error": redactSecrets(err.Error())}, r.now())
+			if retryErr := r.recordManagedQuotaCheck(index, r.now()); retryErr != nil {
+				return retryErr
+			}
+			if recoveryErr == nil {
+				recoveryErr = err
+			}
 		}
 	}
-	return nil
+	return recoveryErr
 }
 
 // reconcilePlannedManagedRecords settles ownership records whose host write
@@ -359,18 +390,21 @@ func appendLifecycleEvent(record ManagedDisableRecord, event LifecycleEvent, lim
 // managedQuotaUsable is the enable evidence: the long window must be present
 // and usable, and a present five-hour window must be usable too.
 func managedQuotaUsable(quota ParsedQuota, observedAt, now time.Time, staleAfter time.Duration) bool {
-	window := quota.LongWindow
-	if window == nil || observedAt.IsZero() || observedAt.After(now) || staleAfter <= 0 || now.Sub(observedAt) > staleAfter {
+	if quota.LongWindow == nil || observedAt.IsZero() || observedAt.After(now) || staleAfter <= 0 || now.Sub(observedAt) > staleAfter {
 		return false
 	}
-	if windowExhausted(window, now) {
-		return false
-	}
-	if window.UsedPercent != nil && *window.UsedPercent >= 100 {
-		return false
-	}
-	if quota.FiveHour != nil && windowExhausted(quota.FiveHour, now) {
-		return false
+	for _, window := range []*QuotaWindow{quota.LongWindow, quota.FiveHour} {
+		if window == nil {
+			continue
+		}
+		// Passing a reset deadline is not evidence that a fresh usable window
+		// exists. Require both a current window and explicit remaining capacity.
+		if !window.ResetAt.After(now) || window.Exhausted || window.UsedPercent == nil {
+			return false
+		}
+		if !(*window.UsedPercent >= 0 && *window.UsedPercent < 100) {
+			return false
+		}
 	}
 	return true
 }

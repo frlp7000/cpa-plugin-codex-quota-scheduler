@@ -231,6 +231,9 @@ func NormalizeConfig(cfg Config) Config {
 	if cfg.LogRetention <= 0 {
 		cfg.LogRetention = defaults.LogRetention
 	}
+	if cfg.LifecycleEventLimit <= 0 {
+		cfg.LifecycleEventLimit = defaults.LifecycleEventLimit
+	}
 	cfg.RetryChain = NormalizeRetryChain(cfg.RetryChain)
 	if cfg.RetryMaxAttempts <= 0 {
 		cfg.RetryMaxAttempts = defaults.RetryMaxAttempts

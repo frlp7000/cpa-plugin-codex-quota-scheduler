@@ -1256,6 +1256,22 @@ func TestProductionRosterPublicationEnablesManualRefresh(t *testing.T) {
 			t.Fatalf("account %s queue = %s %v %q", account.AuthID, status, available, reason)
 		}
 	}
+	request := pluginapi.SchedulerPickRequest{
+		Provider: "codex", Model: "test-model",
+		Candidates: []pluginapi.SchedulerAuthCandidate{{ID: "low", Provider: "codex"}},
+	}
+	decision := schedulerPickPublished(request, now)
+	if decision.AuthID != "low" {
+		t.Fatalf("quota refresh removed the admitted backup from routing: %#v", decision)
+	}
+	host.getErr = map[string]error{"a": errors.New("credential read failed")}
+	r.refreshAuth(pluginapi.HostAuthFileEntry{ID: "a", AuthIndex: "a", Provider: "codex"})
+	if account := accountByAuthID(t, state.Snapshot(now), "a"); account.LastError == "" {
+		t.Fatal("credential read failure was not recorded")
+	}
+	if decision := schedulerPickPublished(request, now); decision.AuthID != "low" {
+		t.Fatalf("quota refresh failure removed the admitted backup from routing: %#v", decision)
+	}
 }
 
 func TestProductionRosterReplacementReplacesAdmissionAndFencesStaleRefresh(t *testing.T) {
@@ -1691,7 +1707,7 @@ func (h *lifecycleFenceHost) SaveAuth(string, json.RawMessage) error { return ni
 func (h *lifecycleFenceHost) ResetRoutingCooldown(string) (pluginapi.HostRoutingResetCooldownResponse, error) {
 	return pluginapi.HostRoutingResetCooldownResponse{}, nil
 }
-func (h *lifecycleFenceHost) Log(string, string, map[string]any)     {}
+func (h *lifecycleFenceHost) Log(string, string, map[string]any) {}
 func (h *lifecycleFenceHost) Do(req pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
 	h.mu.Lock()
 	h.requests = append(h.requests, req)

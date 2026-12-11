@@ -1,9 +1,35 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
+
+func TestQuotaResetTimestampFormats(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	want := now.Add(time.Hour)
+	for _, reset := range []string{
+		fmt.Sprintf(`"reset_at":%d`, want.Unix()),
+		fmt.Sprintf(`"reset_at":"%d"`, want.Unix()),
+		fmt.Sprintf(`"reset_at":"%s"`, want.Format(time.RFC3339)),
+		`"reset_after_seconds":3600`,
+	} {
+		raw := []byte(`{"plan_type":"free","rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":604800,` + reset + `}}}`)
+		parsed, err := ParseCodexUsagePayload(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parsed.LongWindow == nil || !parsed.LongWindow.ResetAt.Equal(want) {
+			t.Fatalf("%s: long window reset lost: %#v", reset, parsed.LongWindow)
+		}
+	}
+	for _, timestamp := range []float64{0, -1, 1e20} {
+		if reset, ok := getResetAt(map[string]any{"reset_at": timestamp}, now); ok {
+			t.Fatalf("accepted invalid timestamp %v as %s", timestamp, reset)
+		}
+	}
+}
 
 func TestParseCodexUsageWeeklyWindows(t *testing.T) {
 	now := time.Date(2026, 6, 21, 9, 0, 0, 0, time.UTC)

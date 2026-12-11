@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"time"
 )
 
@@ -206,13 +207,8 @@ func classifyWindow(window *QuotaWindow, order int) {
 }
 
 func getResetAt(m map[string]any, now time.Time) (time.Time, bool) {
-	if raw, ok := getAny(m, "reset_at", "resetAt"); ok {
-		switch v := raw.(type) {
-		case string:
-			if parsed, err := time.Parse(time.RFC3339, v); err == nil {
-				return parsed, true
-			}
-		}
+	if resetAt, ok := getTime(m, "reset_at", "resetAt"); ok && resetAt.Unix() > 0 && resetAt.Year() <= 9999 {
+		return resetAt, true
 	}
 	if seconds, ok := getFloat64(m, "reset_after_seconds", "resetAfterSeconds"); ok {
 		return now.Add(time.Duration(seconds * float64(time.Second))), true
@@ -229,6 +225,9 @@ func getTime(m map[string]any, keys ...string) (time.Time, bool) {
 	case string:
 		if parsed, err := time.Parse(time.RFC3339, v); err == nil {
 			return parsed, true
+		}
+		if seconds, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return time.Unix(seconds, 0).UTC(), true
 		}
 	case float64:
 		return time.Unix(int64(v), 0).UTC(), true

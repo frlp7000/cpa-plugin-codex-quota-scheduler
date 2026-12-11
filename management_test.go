@@ -1139,6 +1139,47 @@ func TestSettingsEndpointUpdatesConfigAndPersistsDefaultState(t *testing.T) {
 	}
 }
 
+func TestSettingsAndImportResynchronizeAcrossPriorityPolicy(t *testing.T) {
+	previousPath := defaultStatePath
+	previousHook := managementRoutingPolicyChanged
+	previousConfig := activeConfig()
+	path := filepath.Join(t.TempDir(), "state.json")
+	defaultStatePath = func() string { return path }
+	changes := 0
+	managementRoutingPolicyChanged = func() { changes++ }
+	t.Cleanup(func() {
+		defaultStatePath = previousPath
+		managementRoutingPolicyChanged = previousHook
+		currentConfig.Store(previousConfig)
+	})
+	store := NewPluginState(DefaultConfig())
+	payload := SettingsFromConfig(store.Config())
+	payload.ScheduleAcrossPriorities = false
+	if response := saveSettingsPayload(store, payload); response.StatusCode != http.StatusOK {
+		t.Fatalf("save failed: %s", response.Body)
+	}
+	if changes != 1 {
+		t.Fatal("changing the policy did not trigger roster synchronization")
+	}
+	if response := saveSettingsPayload(store, payload); response.StatusCode != http.StatusOK {
+		t.Fatalf("unchanged save failed: %s", response.Body)
+	}
+	if changes != 1 {
+		t.Fatal("saving an unchanged policy triggered an unnecessary synchronization")
+	}
+	disk := PluginDiskState{Config: DefaultConfig()}
+	body, err := json.Marshal(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := handleImportState(store, body, time.Now()); response.StatusCode != http.StatusOK {
+		t.Fatalf("import failed: %s", response.Body)
+	}
+	if changes != 2 {
+		t.Fatal("importing a changed policy did not trigger roster synchronization")
+	}
+}
+
 func TestSettingsPayloadIncludesAdaptiveRefresh(t *testing.T) {
 	cfg := DefaultConfig()
 	payload := SettingsFromConfig(cfg)

@@ -182,6 +182,29 @@ func TestAuthFailureRetryIntervalConfig(t *testing.T) {
 	}
 }
 
+func TestLegacyLifecycleEventLimitNormalization(t *testing.T) {
+	for _, limit := range []int{0, -1, 80} {
+		cfg := DefaultConfig()
+		cfg.LifecycleEventLimit = limit
+		normalized := NormalizeConfig(cfg)
+		want := limit
+		if want <= 0 {
+			want = DefaultConfig().LifecycleEventLimit
+		}
+		if normalized.LifecycleEventLimit != want {
+			t.Fatalf("limit %d normalized to %d, want %d", limit, normalized.LifecycleEventLimit, want)
+		}
+		if SettingsFromConfig(normalized).LifecycleEventLimit != want {
+			t.Fatal("settings API did not expose the normalized history limit")
+		}
+	}
+	for _, raw := range []string{"lifecycle_event_limit: 0\n", "lifecycle_event_limit: -1\n"} {
+		if _, err := DecodeConfig([]byte(raw)); err == nil {
+			t.Fatalf("new invalid configuration was accepted: %q", raw)
+		}
+	}
+}
+
 func TestDecodeConfigRejectsInvalidAdaptiveRefresh(t *testing.T) {
 	tests := []string{
 		"refresh_active_window: 0s\n",

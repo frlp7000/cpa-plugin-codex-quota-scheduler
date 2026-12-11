@@ -8,6 +8,20 @@ Earlier releases (v0.1.0 – v0.2.1) predate this file; see the
 [GitHub releases](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases)
 page for them.
 
+## [Unreleased]
+
+- Preserve lower CPA priority tiers when cross-priority scheduling is enabled
+  (#19), resynchronize the roster when the setting changes or is imported, and
+  retain admitted tiers after quota refreshes and response observations.
+- Normalize legacy non-positive lifecycle history limits to the default (#18)
+  so the management page can save unrelated settings.
+- Read quota reset timestamps from Unix seconds, numeric strings, and RFC3339
+  strings, retaining the relative-seconds fallback.
+- Require explicit remaining capacity and a current reset window before managed
+  recovery re-enables an account; incomplete or still-exhausted reads stay paused.
+- Isolate individual recovery failures, schedule retries, and remove managed
+  records for accounts confirmed absent from CPA's credential list.
+
 ## [v0.4.1] - 2026-10-24
 
 - **Subpath deployments now work (#17).** The management page derives its API

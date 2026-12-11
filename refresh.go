@@ -707,7 +707,7 @@ func (r *QuotaRefresher) unparkAfterExternalLogin(authID string) {
 		return
 	}
 	r.state.RecordLog("info", "credential.external_login_unparked", "检测到账号重新登录，已解除认证异常停机并触发验证刷新", map[string]any{"auth_id": authID}, r.now())
-	publishSchedulerState(r.state, highestTierSet(r.runtimeRoster()), r.now())
+	publishSchedulerState(r.state, nil, r.now())
 	r.RefreshOneSoon(authID)
 }
 
@@ -1254,7 +1254,7 @@ func (r *QuotaRefresher) reconcileTemporaryExhausted(authID string, version uint
 		}
 		if account.TemporaryExhausted && r.state.ClearAccountTemporaryExhausted(authID) {
 			r.recordAdmissionLog(authID, version, "info", "quota.temporary_recovered", "手动刷新证实额度已恢复，已清除临时耗尽标记", map[string]any{"auth_id": authID})
-			publishSchedulerState(r.state, highestTierSet(r.runtimeRoster()), r.now())
+			publishSchedulerState(r.state, nil, r.now())
 		}
 		if account.AuthIndex != "" {
 			r.resetCoreCooldown(authID, account.AuthIndex, version)
@@ -1902,7 +1902,7 @@ func (r *QuotaRefresher) refreshAuthVersionedHeld(auth pluginapi.HostAuthFileEnt
 		account.LastError = ""
 		account.Refresh = AccountRefreshState{}
 		if r.state.ApplyQuotaRefreshSuccessIfAdmissionCurrent(account, version, r.now()) {
-			publishSchedulerState(r.state, highestTierSet(r.runtimeRoster()), r.now())
+			publishSchedulerState(r.state, nil, r.now())
 		}
 		return
 	}
@@ -1936,7 +1936,7 @@ func (r *QuotaRefresher) refreshAuthVersionedHeld(auth pluginapi.HostAuthFileEnt
 	account.LastSuccessAt = r.now()
 	if r.state.ApplyQuotaRefreshSuccessIfAdmissionCurrent(account, version, r.now()) {
 		globalTrials.ObserveEvidence(account.Instance, Evidence{Kind: EvidenceReliableQuotaWriteback, At: r.now()})
-		publishSchedulerState(r.state, highestTierSet(r.runtimeRoster()), r.now())
+		publishSchedulerState(r.state, nil, r.now())
 		r.recordAdmissionLog(account.AuthID, version, "info", "quota.refresh_success", "账号额度刷新成功", map[string]any{"auth_id": account.AuthID})
 	}
 }
@@ -2303,7 +2303,7 @@ func (r *QuotaRefresher) upsertRefreshFailure(account AccountState, version uint
 	merged.LastError = message
 	if r.state.ApplyQuotaRefreshFailureIfAdmissionCurrent(merged, version, kind, message, r.now()) {
 		globalTrials.ObserveRetry(merged.Instance, r.now())
-		publishSchedulerState(r.state, highestTierSet(r.runtimeRoster()), r.now())
+		publishSchedulerState(r.state, nil, r.now())
 		r.recordAdmissionLog(merged.AuthID, version, "warn", "quota.refresh_failed", "账号额度刷新失败", map[string]any{"auth_id": merged.AuthID, "error": message})
 	}
 }

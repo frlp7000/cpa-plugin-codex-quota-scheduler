@@ -51,6 +51,7 @@ type ActiveRoster struct {
 
 type RosterControllerOptions struct {
 	Host               HostAuthLister
+	AcrossPriorities   func() bool
 	Now                func() time.Time
 	Publish            func(context.Context, ActiveRoster) (ActiveRoster, error)
 	Observe            func(ActiveRoster)
@@ -63,18 +64,20 @@ type RosterControllerOptions struct {
 }
 
 type RosterController struct {
-	mu                 sync.Mutex
-	host               HostAuthLister
-	now                func() time.Time
-	publish            func(context.Context, ActiveRoster) (ActiveRoster, error)
-	observe            func(ActiveRoster)
-	cancel             func([]string)
-	current            ActiveRoster
-	inFlight           chan struct{}
-	lastErr            error
-	probeOnProvisional bool
-	verifyProvisional  func(context.Context, ActiveRoster) bool
-	commitProvisional  func(func()) bool
+	mu                      sync.Mutex
+	host                    HostAuthLister
+	acrossPriorities        func() bool
+	currentAcrossPriorities bool
+	now                     func() time.Time
+	publish                 func(context.Context, ActiveRoster) (ActiveRoster, error)
+	observe                 func(ActiveRoster)
+	cancel                  func([]string)
+	current                 ActiveRoster
+	inFlight                chan struct{}
+	lastErr                 error
+	probeOnProvisional      bool
+	verifyProvisional       func(context.Context, ActiveRoster) bool
+	commitProvisional       func(func()) bool
 }
 
 func NewRosterController(opts RosterControllerOptions) *RosterController {
@@ -82,7 +85,17 @@ func NewRosterController(opts RosterControllerOptions) *RosterController {
 	if now == nil {
 		now = time.Now
 	}
-	c := &RosterController{host: opts.Host, now: now, publish: opts.Publish, observe: opts.Observe, cancel: opts.Cancel, probeOnProvisional: opts.ProbeOnProvisional, verifyProvisional: opts.VerifyProvisional, commitProvisional: opts.CommitProvisional}
+	c := &RosterController{
+		host:               opts.Host,
+		acrossPriorities:   opts.AcrossPriorities,
+		now:                now,
+		publish:            opts.Publish,
+		observe:            opts.Observe,
+		cancel:             opts.Cancel,
+		probeOnProvisional: opts.ProbeOnProvisional,
+		verifyProvisional:  opts.VerifyProvisional,
+		commitProvisional:  opts.CommitProvisional,
+	}
 	c.current = ActiveRoster{Capability: CapabilityB, Health: RosterWaiting}
 	if opts.Provisional != nil {
 		p := cloneActiveRoster(*opts.Provisional)
@@ -176,15 +189,17 @@ func (c *RosterController) WakeForActivity(ctx context.Context) (ActiveRoster, e
 
 func (c *RosterController) sync(ctx context.Context, force bool) (ActiveRoster, error) {
 	for {
+		acrossPriorities := c.acrossPriorities != nil && c.acrossPriorities()
 		c.mu.Lock()
 		now := c.now()
-		if force && c.lastErr == nil && !c.current.LastSyncAt.IsZero() && c.current.LastSyncAt.Equal(now) {
+		policyCurrent := c.currentAcrossPriorities == acrossPriorities
+		if force && policyCurrent && c.lastErr == nil && !c.current.LastSyncAt.IsZero() && c.current.LastSyncAt.Equal(now) {
 			out := cloneActiveRoster(c.current)
 			err := c.lastErr
 			c.mu.Unlock()
 			return out, err
 		}
-		if !force && !c.current.LastSyncAt.IsZero() && now.Sub(c.current.LastSyncAt) < rosterActiveTTL {
+		if !force && policyCurrent && !c.current.LastSyncAt.IsZero() && now.Sub(c.current.LastSyncAt) < rosterActiveTTL {
 			out := cloneActiveRoster(c.current)
 			c.mu.Unlock()
 			return out, nil
@@ -219,6 +234,7 @@ func (c *RosterController) OnSyncResult(ctx context.Context, entries []RosterEnt
 }
 
 func (c *RosterController) finishSync(ctx context.Context, entries []RosterEntry, syncErr error, now time.Time) (ActiveRoster, error) {
+	acrossPriorities := c.acrossPriorities != nil && c.acrossPriorities()
 	c.mu.Lock()
 	if c.inFlight == nil {
 		c.inFlight = make(chan struct{})
@@ -230,6 +246,16 @@ func (c *RosterController) finishSync(ctx context.Context, entries []RosterEntry
 		if !ok {
 			syncErr = errors.New("authoritative host roster has no confirmed codex tier")
 		} else {
+			if acrossPriorities {
+				tiers, _ := CodexTierGroups(entries)
+				ids = nil
+				for _, tier := range tiers {
+					for id := range tier.AuthIDs {
+						ids = append(ids, id)
+					}
+				}
+				sort.Strings(ids)
+			}
 			filtered := filterRosterEntries(entries, ids)
 			generation := old.Generation
 			if !sameRoster(old, priority, filtered, ids) {
@@ -250,6 +276,7 @@ func (c *RosterController) finishSync(ctx context.Context, entries []RosterEntry
 					next.LifecycleRevision = c.current.LifecycleRevision + 1
 				}
 				c.current = next
+				c.currentAcrossPriorities = acrossPriorities
 				removed := removedRosterIDs(old.Instances, next.Instances)
 				if len(removed) > 0 && c.cancel != nil {
 					c.cancel(removed)

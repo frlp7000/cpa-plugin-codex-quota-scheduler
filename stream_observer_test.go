@@ -136,6 +136,45 @@ func TestUsageRecordHeadersObserveQuotaOnSuccessOnly(t *testing.T) {
 	}
 }
 
+func TestObservedQuotaKeepsAdmittedBackupSelectable(t *testing.T) {
+	now := time.Now().UTC()
+	store := NewPluginState(DefaultConfig())
+	high, low := 10, 0
+	entries := []RosterEntry{
+		{ID: "primary", AuthIndex: "idx-primary", Provider: "codex", Priority: &high},
+		{ID: "backup", AuthIndex: "idx-backup", Provider: "codex", Priority: &low},
+	}
+	tiers, _ := CodexTierGroups(entries)
+	store.ReplaceCPAAdmission(CPAAdmissionState{
+		Observed: true, Priority: high, Tiers: tiers,
+		AuthIDs: map[string]struct{}{"primary": {}, "backup": {}},
+	})
+	store.UpsertQuota(AccountState{AuthID: "backup", AuthIndex: "idx-backup", Provider: "codex"})
+	refresher := NewQuotaRefresher(&fakeHostClient{}, store, func() time.Time { return now })
+	refresher.roster = HostRosterSnapshot{Entries: entries}
+	previousState, previousRefresher := globalState, globalRefresher
+	previousSnapshot := publishedSchedulerSnapshot.Load()
+	globalState, globalRefresher = store, refresher
+	t.Cleanup(func() {
+		globalState, globalRefresher = previousState, previousRefresher
+		publishedSchedulerSnapshot.Store(previousSnapshot)
+	})
+	applyObservedCodexHeaders(store, pluginapi.UsageRecord{
+		AuthID: "backup", AuthIndex: "idx-backup", Provider: "codex",
+		ResponseHeaders: map[string][]string{
+			"X-Codex-Secondary-Used-Percent":        {"20"},
+			"X-Codex-Secondary-Window-Minutes":      {"10080"},
+			"X-Codex-Secondary-Reset-After-Seconds": {"86400"},
+		},
+	}, now)
+	decision := schedulerPickPublished(pluginapi.SchedulerPickRequest{
+		Provider: "codex", Candidates: []pluginapi.SchedulerAuthCandidate{{ID: "backup", Provider: "codex"}},
+	}, now)
+	if decision.AuthID != "backup" {
+		t.Fatalf("observed quota removed the admitted backup from routing: %#v", decision)
+	}
+}
+
 func TestQuotaSourceStatusProjection(t *testing.T) {
 	now := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
 	store := NewPluginState(DefaultConfig())

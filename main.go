@@ -143,7 +143,8 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 		globalRefresher = nil
 	}
 	globalRosterController = NewRosterController(RosterControllerOptions{
-		Host: ABIHostAuthLister{},
+		Host:             ABIHostAuthLister{},
+		AcrossPriorities: func() bool { return globalState.Config().ScheduleAcrossPriorities },
 		Provisional: func() *ActiveRoster {
 			if production == nil {
 				return nil
@@ -202,6 +203,16 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 	}
 	managementRefreshSoon = refreshGlobalRefresherSoon
 	managementRefreshOneSoon = refreshGlobalRefresherOneSoon
+	managementRoutingPolicyChanged = func() {
+		refresherMu.Lock()
+		controller := globalRosterController
+		refresherMu.Unlock()
+		if controller != nil {
+			if _, err := controller.WakeForManagement(context.Background()); err != nil {
+				globalState.RecordLog("warn", "roster.policy_sync_failed", "调度策略已保存，账号列表同步失败，将在后续请求时重试", map[string]any{"error": redactSecrets(err.Error())}, time.Now())
+			}
+		}
+	}
 	refresherMu.Unlock()
 	// The controller is the sole roster synchronization owner. Host callback
 	// readiness during init is not guaranteed, so startup remains asynchronous.

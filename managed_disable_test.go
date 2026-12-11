@@ -210,3 +210,114 @@ func TestManagedQuotaRecoveryKeepsAccountWhenFiveHourStillExhausted(t *testing.T
 		t.Fatal("recovery enabled an account whose five-hour window is still exhausted")
 	}
 }
+
+func TestManagedRecoveryRejectsIncompleteOrExpiredQuota(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	longWindow := `"secondary_window":{"used_percent":20,"limit_window_seconds":604800,"reset_after_seconds":86400}`
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"no capacity or reset", `{"rate_limit":{"secondary_window":{"limit_window_seconds":604800}}}`},
+		{"missing capacity", `{"rate_limit":{"secondary_window":{"limit_window_seconds":604800,"reset_after_seconds":86400}}}`},
+		{"missing reset", `{"rate_limit":{"secondary_window":{"used_percent":20,"limit_window_seconds":604800}}}`},
+		{"expired short window still full", `{"rate_limit":{` + longWindow + `,"primary_window":{"used_percent":100,"limit_window_seconds":18000,"reset_after_seconds":-1}}}`},
+		{"negative usage", `{"rate_limit":{"secondary_window":{"used_percent":-1,"limit_window_seconds":604800,"reset_after_seconds":86400}}}`},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.EnableManagedQuotaDisable = true
+			refresher, host, _ := managedDisableTestRefresher(t, now, cfg)
+			if err := refresher.ApplyManagedQuotaDisable(context.Background(), QuotaFailureEvent{
+				AuthID: "team", AuthIndex: "idx-team", ResetAt: now, Reason: usageLimitReachedReason,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			host.authJSON["idx-team"] = host.saved["idx-team.json"]
+			host.httpBody = []byte(test.body)
+			if err := refresher.RecoverManagedQuotaAccounts(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(host.saved["idx-team.json"]), `"disabled":true`) {
+				t.Fatal("incomplete or exhausted quota caused the account to be enabled")
+			}
+			state, err := refresher.runtimeStore.PersistentSnapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !state.ManagedLifecycle["idx-team"].NextQuotaCheckAt.After(now) {
+				t.Fatal("rejected recovery did not schedule another check")
+			}
+		})
+	}
+}
+
+func TestManagedRecoveryContinuesAfterMissingOrMalformedAccount(t *testing.T) {
+	for _, missing := range []bool{true, false} {
+		now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		cfg := DefaultConfig()
+		cfg.EnableManagedQuotaDisable = true
+		refresher, host, _ := managedDisableTestRefresher(t, now, cfg)
+		if err := refresher.ApplyManagedQuotaDisable(context.Background(), QuotaFailureEvent{
+			AuthID: "team", AuthIndex: "idx-team", ResetAt: now, Reason: usageLimitReachedReason,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		host.authJSON["idx-team"] = host.saved["idx-team.json"]
+		host.httpBody = []byte(`{"rate_limit":{"primary_window":{"used_percent":0,"limit_window_seconds":18000,"reset_after_seconds":18000},"secondary_window":{"used_percent":5,"limit_window_seconds":604800,"reset_after_seconds":86400}}}`)
+		if !missing {
+			host.authList = append(host.authList, pluginapi.HostAuthFileEntry{ID: "broken", AuthIndex: "00-broken", Provider: "codex"})
+		}
+		if _, err := refresher.runtimeStore.Update(func(state *PersistentState) error {
+			state.ManagedLifecycle["00-broken"] = ManagedDisableRecord{DisableApplied: true, DisabledAt: now.Add(-time.Hour), NextQuotaCheckAt: now}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		err := refresher.RecoverManagedQuotaAccounts(context.Background())
+		if missing && err != nil {
+			t.Fatal(err)
+		}
+		if !missing && err == nil {
+			t.Fatal("malformed account error was not reported")
+		}
+		if !strings.Contains(string(host.saved["idx-team.json"]), `"disabled":false`) {
+			t.Fatalf("broken account prevented the healthy account from recovering: %v", err)
+		}
+		state, err := refresher.runtimeStore.PersistentSnapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		broken, retained := state.ManagedLifecycle["00-broken"]
+		if missing && retained {
+			t.Fatal("removed account retained its managed record")
+		}
+		if !missing && (!retained || !broken.NextQuotaCheckAt.After(now)) {
+			t.Fatal("malformed account was not retained with a retry deadline")
+		}
+	}
+}
+
+func TestManagedRecoveryDoesNotDiscardOwnershipWhenRosterFails(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := DefaultConfig()
+	cfg.EnableManagedQuotaDisable = true
+	refresher, host, _ := managedDisableTestRefresher(t, now, cfg)
+	if err := refresher.ApplyManagedQuotaDisable(context.Background(), QuotaFailureEvent{
+		AuthID: "team", AuthIndex: "idx-team", ResetAt: now, Reason: usageLimitReachedReason,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	host.listErr = context.DeadlineExceeded
+	if err := refresher.RecoverManagedQuotaAccounts(context.Background()); err == nil {
+		t.Fatal("host roster failure was not returned")
+	}
+	state, err := refresher.runtimeStore.PersistentSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, retained := state.ManagedLifecycle["idx-team"]; !retained {
+		t.Fatal("a failed roster query discarded managed ownership")
+	}
+}

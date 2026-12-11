@@ -20,6 +20,7 @@ const managementBasePath = "/plugins/" + PluginID
 var managementRefreshSoon = func() {}
 var managementRefreshOneSoon = func(authID string) {}
 var managementProvisionalRiskChanged = func(bool) {}
+var managementRoutingPolicyChanged = func() {}
 
 type StatusPayload struct {
 	PluginID              string                 `json:"plugin_id"`
@@ -587,6 +588,7 @@ func handlePutSettings(store *PluginState, req pluginapi.ManagementRequest, now 
 
 func saveSettingsPayload(store *PluginState, payload SettingsPayload) pluginapi.ManagementResponse {
 	previousRisk := store.Config().ProbeOnProvisionalRoster
+	previousAcrossPriorities := store.Config().ScheduleAcrossPriorities
 	cfg, err := ConfigFromSettings(store.Config(), payload)
 	if err != nil {
 		return jsonManagementResponse(http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -600,6 +602,9 @@ func saveSettingsPayload(store *PluginState, payload SettingsPayload) pluginapi.
 	currentConfig.Store(cfg)
 	if cfg.ProbeOnProvisionalRoster != previousRisk {
 		managementProvisionalRiskChanged(cfg.ProbeOnProvisionalRoster)
+	}
+	if cfg.ScheduleAcrossPriorities != previousAcrossPriorities {
+		managementRoutingPolicyChanged()
 	}
 	return jsonManagementResponse(http.StatusOK, SettingsFromConfig(cfg))
 }
@@ -652,8 +657,12 @@ func handleImportState(store *PluginState, body []byte, now time.Time) pluginapi
 	if err := SaveUserData(semanticStatePaths(defaultStatePath()).UserData, state); err != nil {
 		return jsonManagementResponse(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+	previousAcrossPriorities := store.Config().ScheduleAcrossPriorities
 	store.ReplaceConfig(state.Config)
 	currentConfig.Store(state.Config)
+	if state.Config.ScheduleAcrossPriorities != previousAcrossPriorities {
+		managementRoutingPolicyChanged()
+	}
 	store.SetAnnotations(AnnotationState{Accounts: state.Accounts, Groups: state.Groups})
 	store.RecordLog("info", "ui.config_imported", "页面导入插件配置", nil, now)
 	return jsonManagementResponse(http.StatusOK, map[string]bool{"ok": true})
@@ -1412,4 +1421,3 @@ func formatTime(t time.Time) string {
 	}
 	return t.UTC().Format(time.RFC3339)
 }
-
