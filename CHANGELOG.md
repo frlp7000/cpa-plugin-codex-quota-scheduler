@@ -8,6 +8,21 @@ Earlier releases (v0.1.0 – v0.2.1) predate this file; see the
 [GitHub releases](https://github.com/JefferyZhang2019/cpa-plugin-codex-quota-scheduler/releases)
 page for them.
 
+## [v0.5.0] - 2026-12-11
+
+- Narrow the plugin to explicit Codex quota exhaustion with an upstream reset
+  deadline: pause the credential, re-enable at reset, and confirm recovery only
+  after a normal request succeeds. Missing deadlines delegate to CPA.
+- Remove scheduler selection, quota polling, reset activation, stream quota
+  observation, circuit configuration, and model retry chains. CPA retains its
+  existing account priorities, weights, and routing strategy.
+- Persist ownership and deadlines, migrate v0.4.x managed records, retry host
+  write failures independently, and preserve manual disables and changed credentials.
+- Replace the nested sidebar with Accounts, Event log, and Settings tabs. Show
+  reset countdowns and distinguish re-enabled accounts from confirmed recovery.
+- Keep management authorization and subpath deployment support. Retain a compact
+  connection dialog because CPA v1.29.6 does not forward its session to plugins.
+
 ## [v0.4.2] - 2026-12-11
 
 This is the frlp7000 fork release, based on upstream v0.4.1.

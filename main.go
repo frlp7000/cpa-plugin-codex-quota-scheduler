@@ -50,207 +50,30 @@ static void free_host_buffer(cliproxy_host_api* host, void* ptr, size_t len) {
 import "C"
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 )
 
-var (
-	hostAPI          atomic.Pointer[C.cliproxy_host_api]
-	hostRosterLatest atomic.Pointer[HostRosterSnapshot]
-)
-
-const hostRosterDetectionTimeout = 5 * time.Second
+var hostAPI atomic.Pointer[C.cliproxy_host_api]
 
 func main() {}
 
-// ABIHostAuthLister normalizes raw host.auth.list JSON before the typed ABI
-// can erase whether Priority was absent or explicitly zero.
-type ABIHostAuthLister struct {
-	call func(string, any) (json.RawMessage, error)
-}
-
-func (l ABIHostAuthLister) ListHostAuths(ctx context.Context) ([]RosterEntry, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	call := l.call
-	if call == nil {
-		call = callHostCallback
-	}
-	result, err := call(pluginabi.MethodHostAuthList, map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	var response struct {
-		Files []struct {
-			ID        string `json:"id"`
-			AuthIndex string `json:"auth_index"`
-			Provider  string `json:"provider"`
-			Priority  *int   `json:"priority"`
-		} `json:"files"`
-	}
-	if err := json.Unmarshal(result, &response); err != nil {
-		return nil, fmt.Errorf("decode host.auth.list result: %w", err)
-	}
-	entries := make([]RosterEntry, 0, len(response.Files))
-	for _, file := range response.Files {
-		if !strings.EqualFold(strings.TrimSpace(file.Provider), "codex") {
-			continue
-		}
-		priority := file.Priority
-		if priority == nil {
-			defaultPriority := 0
-			priority = &defaultPriority
-		}
-		entries = append(entries, RosterEntry{
-			ID:        file.ID,
-			AuthIndex: file.AuthIndex,
-			Provider:  "codex",
-			Priority:  priority,
-		})
-	}
-	return entries, nil
-}
-
 //export cliproxy_plugin_init
 func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_api) C.int {
-	if plugin == nil {
+	if host == nil || plugin == nil {
 		return 1
 	}
 	hostAPI.Store(host)
-	refresherMu.Lock()
 	callHostCallback = callHostCallbackABI
-	callHostModel = callHostCallbackStatus
-	roster := HostRosterSnapshot{Capability: CapabilityB}
-	if latest := hostRosterLatest.Load(); latest != nil {
-		roster = *latest
-	}
-	credentialHost := &rosterCredentialHost{host: ABIHostClient{}, roster: roster}
-	production, err := NewProductionQuotaRefresher(ABIHostClient{}, globalState, credentialHost, roster, defaultStatePath(), time.Now)
-	if err == nil {
-		globalRefresher = production
-		credentialHost.bindings = production.bindings
-	} else {
-		// Runtime persistence is an authorization prerequisite. Keep background
-		// work disabled rather than falling back to the legacy external-call path.
-		globalRefresher = nil
-	}
-	globalRosterController = NewRosterController(RosterControllerOptions{
-		Host:             ABIHostAuthLister{},
-		AcrossPriorities: func() bool { return globalState.Config().ScheduleAcrossPriorities },
-		Provisional: func() *ActiveRoster {
-			if production == nil {
-				return nil
-			}
-			return production.ProvisionalRoster()
-		}(),
-		Publish: func(ctx context.Context, active ActiveRoster) (ActiveRoster, error) {
-			snapshot := hostRosterSnapshotFromActive(active)
-			hostRosterLatest.Store(&snapshot)
-			if production == nil {
-				return active, ErrCapabilityB
-			}
-			if err := production.PublishAuthoritativeRoster(ctx, snapshot); err != nil {
-				return active, err
-			}
-			active.Generation = production.runtimeRoster().Generation
-			return active, nil
-		},
-		Observe: func(active ActiveRoster) {
-			snapshot := hostRosterSnapshotFromActive(active)
-			if production != nil {
-				production.ObserveRosterLifecycle(active)
-				snapshot = production.runtimeRoster()
-			}
-			hostRosterLatest.Store(&snapshot)
-		},
-		ProbeOnProvisional: true,
-		VerifyProvisional: func(ctx context.Context, active ActiveRoster) bool {
-			return production != nil && production.VerifyConfiguredProvisionalRoster(ctx, active)
-		},
-		CommitProvisional: func(commit func()) bool {
-			globalState.mu.RLock()
-			defer globalState.mu.RUnlock()
-			if !globalState.cfg.ProbeOnProvisionalRoster {
-				return false
-			}
-			commit()
-			return true
-		},
-	})
-	if production != nil {
-		production.SetRosterLifecycleAuthority(globalRosterController.EnforceLifecycle)
-	}
-	replaceGlobalPickActivityPump(globalRosterController, production)
-	managementProvisionalRiskChanged = func(enabled bool) {
-		refresherMu.Lock()
-		controller := globalRosterController
-		refresher := globalRefresher
-		refresherMu.Unlock()
-		if controller != nil {
-			_, _ = controller.WakeForProbe(context.Background())
-		}
-		if enabled && refresher != nil {
-			refresher.Start()
-		}
-	}
-	managementRefreshSoon = refreshGlobalRefresherSoon
-	managementRefreshOneSoon = refreshGlobalRefresherOneSoon
-	managementRoutingPolicyChanged = func() {
-		refresherMu.Lock()
-		controller := globalRosterController
-		refresherMu.Unlock()
-		if controller != nil {
-			if _, err := controller.WakeForManagement(context.Background()); err != nil {
-				globalState.RecordLog("warn", "roster.policy_sync_failed", "调度策略已保存，账号列表同步失败，将在后续请求时重试", map[string]any{"error": redactSecrets(err.Error())}, time.Now())
-			}
-		}
-	}
-	refresherMu.Unlock()
-	// The controller is the sole roster synchronization owner. Host callback
-	// readiness during init is not guaranteed, so startup remains asynchronous.
-	go func() {
-		refresherMu.Lock()
-		controller := globalRosterController
-		refresherMu.Unlock()
-		if controller != nil {
-			_, _ = controller.Startup(context.Background())
-		}
-	}()
 	plugin.abi_version = C.uint32_t(pluginabi.ABIVersion)
 	plugin.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	plugin.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
 	plugin.shutdown = C.cliproxy_plugin_shutdown_fn(C.cliproxyPluginShutdown)
 	return 0
-}
-
-func detectStartupHostRoster(
-	ctx context.Context,
-	host HostAuthLister,
-	now time.Time,
-	after func(time.Duration) <-chan time.Time,
-) HostRosterSnapshot {
-	detectCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	result := make(chan HostRosterSnapshot, 1)
-	go func() {
-		result <- DetectHostRoster(detectCtx, host, now)
-	}()
-	select {
-	case snapshot := <-result:
-		return snapshot
-	case <-ctx.Done():
-		return HostRosterSnapshot{Capability: CapabilityB}
-	case <-after(hostRosterDetectionTimeout):
-		return HostRosterSnapshot{Capability: CapabilityB}
-	}
 }
 
 //export cliproxyPluginCall
@@ -286,15 +109,8 @@ func cliproxyPluginFree(ptr unsafe.Pointer, len C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
-	stopGlobalPickActivityPump()
-	refresherMu.Lock()
-	refresher := globalRefresher
-	globalRefresher = nil
-	globalRosterController = nil
-	refresherMu.Unlock()
-	if refresher != nil {
-		refresher.Stop()
-	}
+	stopRecoveryManager()
+	hostAPI.Store(nil)
 }
 
 func writeResponse(response *C.cliproxy_buffer, raw []byte) {
@@ -365,34 +181,6 @@ func callHostCallbackABI(method string, payload any) (json.RawMessage, error) {
 			return nil, fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
 		}
 		return nil, fmt.Errorf("host callback %s failed", method)
-	}
-	if callCode != 0 {
-		return nil, fmt.Errorf("host callback %s returned code=%d", method, callCode)
-	}
-	return append(json.RawMessage(nil), env.Result...), nil
-}
-
-// callHostCallbackStatus mirrors callHostCallbackABI but keeps the http_status
-// the ABI error envelope carries. The retry chain needs it: a 429 or 503 from a
-// nested attempt must stay distinguishable from a client-side error.
-func callHostCallbackStatus(method string, payload any) (json.RawMessage, error) {
-	rawResponse, callCode, errCall := hostCallRaw(method, payload)
-	if errCall != nil {
-		return nil, errCall
-	}
-	var env abiErrorEnvelope
-	if err := json.Unmarshal(rawResponse, &env); err != nil {
-		return nil, fmt.Errorf("decode host callback envelope %s: %w", method, err)
-	}
-	if !env.OK {
-		if env.Error != nil {
-			return nil, &hostCallError{
-				Code:    strings.TrimSpace(env.Error.Code),
-				Message: strings.TrimSpace(env.Error.Message),
-				Status:  env.Error.HTTPStatus,
-			}
-		}
-		return nil, &hostCallError{Code: "host_call_failed", Message: "host callback " + method + " failed", Status: callCode}
 	}
 	if callCode != 0 {
 		return nil, fmt.Errorf("host callback %s returned code=%d", method, callCode)

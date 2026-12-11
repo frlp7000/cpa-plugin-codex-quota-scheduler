@@ -3,21 +3,22 @@
   "plugins": [
     {
       "id": "codex-quota-scheduler",
-      "name": "Codex Quota Scheduler (frlp fixes)",
-      "description": "frlp7000 fork with fixes for managed quota recovery, cross-priority routing, reset timestamps, and legacy settings.",
+      "name": "Codex Auto Recovery (frlp)",
+      "description": "Pause Codex accounts on explicit quota exhaustion and re-enable at the upstream reset deadline. CPA keeps account selection; no quota polling or test requests.",
       "author": "frlp7000",
-      "version": "0.4.2",
+      "version": "0.5.0",
       "repository": "https://github.com/frlp7000/cpa-plugin-codex-quota-scheduler",
       "homepage": "https://github.com/frlp7000/cpa-plugin-codex-quota-scheduler/releases/latest",
       "license": "MIT",
       "tags": [
-        "Scheduler",
+        "Recovery",
         "Management",
         "Codex"
       ],
       "locales": {
         "zh-CN": {
-          "description": "frlp7000 修复版：修复托管额度恢复、跨优先级路由、重置时间解析及旧配置保存问题。"
+          "name": "Codex 自动停用与恢复 (frlp)",
+          "description": "明确额度耗尽时停用，到重置时间重新启用；账号选择交给 CPA，不查询额度、不发送测试请求。"
         }
       }
     }
